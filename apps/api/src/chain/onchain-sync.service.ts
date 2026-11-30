@@ -150,18 +150,40 @@ export class OnchainSyncService {
     processor: `0x${string}`;
     circuitId: bigint;
     configHash: string;
+    /** When true, skip register if org already has an active on-chain policy. */
+    ensureOnly?: boolean;
   }) {
     const registry = process.env.PAYMENT_POLICY_REGISTRY_ADDRESS as `0x${string}` | undefined;
     const ctx = this.client();
     if (!registry || !ctx) return { ok: false as const, reason: "not_configured" };
     try {
       await this.ensureOrganization(input.onChainOrgId);
+      const orgId = toBytes32(input.onChainOrgId);
+      const latest = Number(
+        await ctx.publicClient.readContract({
+          address: registry,
+          abi: paymentPolicyRegistryAbi,
+          functionName: "latestVersion",
+          args: [orgId],
+        }),
+      );
+      if (latest > 0 && input.ensureOnly !== false) {
+        const existing = await ctx.publicClient.readContract({
+          address: registry,
+          abi: paymentPolicyRegistryAbi,
+          functionName: "getPolicy",
+          args: [orgId, BigInt(latest)],
+        });
+        if (existing.active && existing.processor !== "0x0000000000000000000000000000000000000000") {
+          return { ok: true as const, already: true as const, version: latest };
+        }
+      }
       const hash = await ctx.wallet.writeContract({
         address: registry,
         abi: paymentPolicyRegistryAbi,
         functionName: "registerPolicy",
         args: [
-          toBytes32(input.onChainOrgId),
+          orgId,
           input.policyName,
           input.processor,
           input.circuitId,
@@ -169,7 +191,15 @@ export class OnchainSyncService {
         ],
       });
       await ctx.publicClient.waitForTransactionReceipt({ hash });
-      return { ok: true as const, hash };
+      const version = Number(
+        await ctx.publicClient.readContract({
+          address: registry,
+          abi: paymentPolicyRegistryAbi,
+          functionName: "latestVersion",
+          args: [orgId],
+        }),
+      );
+      return { ok: true as const, hash, version };
     } catch (e) {
       this.log.warn(`syncPaymentPolicy failed: ${(e as Error).message}`);
       return { ok: false as const, reason: (e as Error).message };
@@ -180,19 +210,33 @@ export class OnchainSyncService {
     onChainOrgId: string;
     rules: ControlsRules;
     configHash: string;
+    /** When true, skip publish if org already has on-chain controls. */
+    ensureOnly?: boolean;
   }) {
     const registry = process.env.CONTROLS_REGISTRY_ADDRESS as `0x${string}` | undefined;
     const ctx = this.client();
     if (!registry || !ctx) return { ok: false as const, reason: "not_configured" };
     try {
       await this.ensureOrganization(input.onChainOrgId);
+      const orgId = toBytes32(input.onChainOrgId);
+      const latestBefore = Number(
+        await ctx.publicClient.readContract({
+          address: registry,
+          abi: controlsRegistryAbi,
+          functionName: "latestVersion",
+          args: [orgId],
+        }),
+      );
+      if (latestBefore > 0 && input.ensureOnly !== false) {
+        return { ok: true as const, already: true as const, version: latestBefore };
+      }
       const toMinor = (major: number) => BigInt(Math.round(major * 1e6));
       const hash = await ctx.wallet.writeContract({
         address: registry,
         abi: controlsRegistryAbi,
         functionName: "publishControls",
         args: [
-          toBytes32(input.onChainOrgId),
+          orgId,
           toMinor(input.rules.autoApproveMaxUsdc),
           toMinor(input.rules.singleApproverMaxUsdc),
           toMinor(input.rules.dualControlAboveUsdc),
@@ -208,18 +252,14 @@ export class OnchainSyncService {
         ],
       });
       await ctx.publicClient.waitForTransactionReceipt({ hash });
-      let version = 0;
-      try {
-        const latest = await ctx.publicClient.readContract({
+      const version = Number(
+        await ctx.publicClient.readContract({
           address: registry,
           abi: controlsRegistryAbi,
           functionName: "latestVersion",
-          args: [toBytes32(input.onChainOrgId)],
-        });
-        version = Number(latest);
-      } catch {
-        /* ignore */
-      }
+          args: [orgId],
+        }),
+      );
       return { ok: true as const, hash, version };
     } catch (e) {
       this.log.warn(`syncControls failed: ${(e as Error).message}`);

@@ -363,20 +363,74 @@ export class PaymentsService {
       );
     }
 
+    const onChainOrgId = org.onChainOrgId || org.id;
+    const registryKeyHint =
+      "Ensure REGISTRY_OWNER_PRIVATE_KEY (or DEPLOYER_PRIVATE_KEY) is set and funded with OKB, then retry.";
+
     // Sync VendorRegistry so on-chain isEligible matches off-chain verification.
     // Must succeed when VendorRegistry is wired — authorize() reverts with "vendor" otherwise.
     if (process.env.VENDOR_REGISTRY_ADDRESS) {
       const synced = await this.onchain.syncVendor({
-        onChainOrgId: org.onChainOrgId || org.id,
+        onChainOrgId,
         supplierId: payment.supplierId,
         destination: payment.destinationAddress as `0x${string}`,
         verified: true,
       });
       if (!synced.ok) {
         throw new BadRequestException(
-          `On-chain vendor sync failed (${synced.reason}). ` +
-            "Ensure REGISTRY_OWNER_PRIVATE_KEY (or DEPLOYER_PRIVATE_KEY) is set and funded with OKB, " +
-            "then re-verify the payee destination and retry.",
+          `On-chain vendor sync failed (${synced.reason}). ${registryKeyHint}`,
+        );
+      }
+    }
+
+    // PaymentAuthorization requires an active on-chain policy version for this org.
+    if (process.env.PAYMENT_POLICY_REGISTRY_ADDRESS) {
+      const paymentPolicy = await this.prisma.paymentPolicy.findFirst({
+        where: { organizationId: orgId, status: "active" },
+        orderBy: { version: "desc" },
+      });
+      const processor = (paymentPolicy?.processorAddress ||
+        process.env.SETTLEMENT_TAPEOUT_PROCESSOR_ADDRESS ||
+        process.env.TAPEOUT_PROCESSOR_ADDRESS) as `0x${string}` | undefined;
+      if (!processor) {
+        throw new BadRequestException(
+          "No TapeOut processor configured for on-chain payment policy sync",
+        );
+      }
+      const synced = await this.onchain.syncPaymentPolicy({
+        onChainOrgId,
+        policyName: paymentPolicy?.policyName || "default",
+        processor,
+        circuitId: BigInt(
+          paymentPolicy?.circuitId ||
+            process.env.TAPEOUT_PAYMENT_LIMIT_CIRCUIT_ID ||
+            "1",
+        ),
+        configHash: paymentPolicy?.policyHash || `policy:${payment.policyVersion || 1}`,
+        ensureOnly: true,
+      });
+      if (!synced.ok) {
+        throw new BadRequestException(
+          `On-chain payment policy sync failed (${synced.reason}). ${registryKeyHint}`,
+        );
+      }
+    }
+
+    // ControlsRegistry is wired on PaymentAuthorization — latestVersion must be > 0.
+    if (process.env.CONTROLS_REGISTRY_ADDRESS) {
+      const activeControls = await this.controls.getActive(orgId);
+      const configHash =
+        activeControls.configHash ||
+        sha256Hex(JSON.stringify({ ...activeControls.rules, ensure: true }));
+      const synced = await this.onchain.syncControls({
+        onChainOrgId,
+        rules: activeControls.rules,
+        configHash,
+        ensureOnly: true,
+      });
+      if (!synced.ok) {
+        throw new BadRequestException(
+          `On-chain controls sync failed (${synced.reason}). ${registryKeyHint}`,
         );
       }
     }
