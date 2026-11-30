@@ -91,6 +91,10 @@ export class OnchainSyncService {
         args: [vendorId],
       });
       const exists = existing[0] !== "0x0000000000000000000000000000000000000000000000000000000000000000";
+      const prevDest = (existing[3] as string).toLowerCase();
+      const destChanged = exists && prevDest !== input.destination.toLowerCase();
+      let needsVerify = input.verified && (!exists || !existing[2] || destChanged);
+
       if (!exists) {
         const hash = await ctx.wallet.writeContract({
           address: vendorRegistry,
@@ -99,7 +103,7 @@ export class OnchainSyncService {
           args: [orgId, vendorId, input.destination],
         });
         await ctx.publicClient.waitForTransactionReceipt({ hash });
-      } else if (existing[3].toLowerCase() !== input.destination.toLowerCase()) {
+      } else if (destChanged) {
         const hash = await ctx.wallet.writeContract({
           address: vendorRegistry,
           abi: vendorRegistryAbi,
@@ -107,8 +111,11 @@ export class OnchainSyncService {
           args: [vendorId, input.destination],
         });
         await ctx.publicClient.waitForTransactionReceipt({ hash });
+        // setDestination clears verified on-chain
+        needsVerify = input.verified;
       }
-      if (input.verified) {
+
+      if (needsVerify) {
         const hash = await ctx.wallet.writeContract({
           address: vendorRegistry,
           abi: vendorRegistryAbi,
@@ -117,10 +124,23 @@ export class OnchainSyncService {
         });
         await ctx.publicClient.waitForTransactionReceipt({ hash });
       }
+      const eligible = await ctx.publicClient.readContract({
+        address: vendorRegistry,
+        abi: vendorRegistryAbi,
+        functionName: "isEligible",
+        args: [vendorId, input.destination],
+      });
+      if (input.verified && !eligible) {
+        return {
+          ok: false as const,
+          reason: "vendor registered but isEligible=false (verified + approved destination required)",
+        };
+      }
       return { ok: true as const };
     } catch (e) {
-      this.log.warn(`syncVendor failed: ${(e as Error).message}`);
-      return { ok: false as const, reason: (e as Error).message };
+      const msg = (e as Error).message || String(e);
+      this.log.warn(`syncVendor failed: ${msg}`);
+      return { ok: false as const, reason: msg };
     }
   }
 

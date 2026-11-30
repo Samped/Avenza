@@ -57,6 +57,17 @@ export function assertProductionAndMainnetGates(): void {
   }
 
   must("RELAYER_PRIVATE_KEY");
+  // Registry writes (VendorRegistry / org / policy) are Ownable by the deployer.
+  // Relayer alone cannot register vendors — without this key, authorize reverts "vendor".
+  if (
+    !process.env.REGISTRY_OWNER_PRIVATE_KEY &&
+    !process.env.OWNER_PRIVATE_KEY &&
+    !process.env.DEPLOYER_PRIVATE_KEY
+  ) {
+    throw new Error(
+      "Set REGISTRY_OWNER_PRIVATE_KEY (or DEPLOYER_PRIVATE_KEY) for VendorRegistry / org registry sync on mainnet",
+    );
+  }
   must("PAYMENT_AUTHORIZATION_ADDRESS");
   must("TREASURY_ADDRESS");
   must("PAYMENT_POLICY_REGISTRY_ADDRESS");

@@ -364,12 +364,22 @@ export class PaymentsService {
     }
 
     // Sync VendorRegistry so on-chain isEligible matches off-chain verification.
-    await this.onchain.syncVendor({
-      onChainOrgId: org.onChainOrgId || org.id,
-      supplierId: payment.supplierId,
-      destination: payment.destinationAddress as `0x${string}`,
-      verified: true,
-    });
+    // Must succeed when VendorRegistry is wired — authorize() reverts with "vendor" otherwise.
+    if (process.env.VENDOR_REGISTRY_ADDRESS) {
+      const synced = await this.onchain.syncVendor({
+        onChainOrgId: org.onChainOrgId || org.id,
+        supplierId: payment.supplierId,
+        destination: payment.destinationAddress as `0x${string}`,
+        verified: true,
+      });
+      if (!synced.ok) {
+        throw new BadRequestException(
+          `On-chain vendor sync failed (${synced.reason}). ` +
+            "Ensure REGISTRY_OWNER_PRIVATE_KEY (or DEPLOYER_PRIVATE_KEY) is set and funded with OKB, " +
+            "then re-verify the payee destination and retry.",
+        );
+      }
+    }
 
     const evalRow = payment.evaluations[payment.evaluations.length - 1];
     const evalOutput = evalRow ? (JSON.parse(evalRow.outputData) as {
