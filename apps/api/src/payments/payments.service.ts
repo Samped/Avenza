@@ -31,6 +31,7 @@ import { OnchainSyncService } from "../chain/onchain-sync.service";
 import { RiskService } from "../risk/risk.service";
 import { ControlsService } from "../controls/controls.service";
 import { WebhooksService } from "../webhooks/webhooks.service";
+import { TreasuryService } from "../treasury/treasury.service";
 import { executeSettlement, getConfirmations, SettlementError } from "./settlement";
 import { revealBatch, revealPayment, sealMemo } from "../crypto/sensitive-fields";
 
@@ -44,6 +45,7 @@ export class PaymentsService {
     private readonly risk: RiskService,
     private readonly controls: ControlsService,
     private readonly webhooks: WebhooksService,
+    private readonly treasury: TreasuryService,
   ) {}
 
   async create(orgId: string, actorId: string, body: unknown) {
@@ -366,6 +368,18 @@ export class PaymentsService {
     const onChainOrgId = org.onChainOrgId || org.id;
     const registryKeyHint =
       "Ensure REGISTRY_OWNER_PRIVATE_KEY (or DEPLOYER_PRIVATE_KEY) is set and funded with OKB, then retry.";
+
+    // Credit any inbound USDC on the org vault address before settle (gas sponsored).
+    try {
+      await this.treasury.sweepInboundUsdc(orgId, actorId);
+    } catch (e) {
+      // Soft-fail: settle will still surface insufficient vault if nothing was credited.
+      if (e instanceof BadRequestException) {
+        /* continue — vault may already be funded */
+      } else {
+        throw e;
+      }
+    }
 
     // Sync VendorRegistry so on-chain isEligible matches off-chain verification.
     // Must succeed when VendorRegistry is wired — authorize() reverts with "vendor" otherwise.

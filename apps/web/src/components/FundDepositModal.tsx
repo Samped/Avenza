@@ -10,10 +10,12 @@ type TreasurySummary = {
   chainId: number;
   vaultAddress: string | null;
   fundingWalletAddress: string | null;
+  depositAddress?: string | null;
   balances: {
     fundingWalletUsdcMinor: string;
     fundingWalletOkbWei: string;
     vaultAvailableUsdcMinor: string;
+    pendingUsdcMinor?: string;
   };
   instructions: { fund: string; deposit: string; settle: string };
 };
@@ -28,12 +30,6 @@ function formatUsdc(minor: string) {
   const n = Number(minor) / 1e6;
   if (!Number.isFinite(n)) return "—";
   return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-function formatOkb(wei: string) {
-  const n = Number(wei) / 1e18;
-  if (!Number.isFinite(n)) return "—";
-  return n.toLocaleString(undefined, { maximumFractionDigits: 6 });
 }
 
 function shortAddr(addr: string) {
@@ -54,7 +50,6 @@ export function FundDepositModal({
 }) {
   const { t } = useI18n();
   const [summary, setSummary] = useState<TreasurySummary | null>(null);
-  const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [msg, setMsg] = useState("");
@@ -71,13 +66,17 @@ export function FundDepositModal({
     if (!open) return;
     setMsg("");
     setErr("");
-    setAmount("");
-    if (initial?.fundingWalletAddress) {
+    if (initial?.fundingWalletAddress || initial?.depositAddress) {
       setSummary((prev) => ({
         onChainOrgId: initial.onChainOrgId ?? prev?.onChainOrgId ?? null,
         chainId: initial.chainId ?? prev?.chainId ?? Number(process.env.NEXT_PUBLIC_XLAYER_CHAIN_ID || 196),
         vaultAddress: initial.vaultAddress ?? prev?.vaultAddress ?? null,
-        fundingWalletAddress: initial.fundingWalletAddress ?? null,
+        fundingWalletAddress: initial.fundingWalletAddress ?? prev?.fundingWalletAddress ?? null,
+        depositAddress:
+          initial.depositAddress ??
+          initial.fundingWalletAddress ??
+          prev?.depositAddress ??
+          null,
         balances: initial.balances ??
           prev?.balances ?? {
             fundingWalletUsdcMinor: "0",
@@ -95,35 +94,30 @@ export function FundDepositModal({
     load().catch((e) => setErr((e as Error).message));
   }, [open]);
 
-  const funding = summary?.fundingWalletAddress || null;
-  const walletUsdc = summary?.balances.fundingWalletUsdcMinor || "0";
-  const walletOkb = summary?.balances.fundingWalletOkbWei || "0";
-  const hasBalance = Number(walletUsdc) > 0;
-  const hasGas = BigInt(walletOkb || "0") > 0n;
+  const depositAddr =
+    summary?.depositAddress || summary?.fundingWalletAddress || null;
+  const pendingUsdc =
+    summary?.balances.pendingUsdcMinor || summary?.balances.fundingWalletUsdcMinor || "0";
+  const vaultUsdc = summary?.balances.vaultAvailableUsdcMinor || "0";
+  const hasPending = Number(pendingUsdc) > 0;
 
   async function copyWallet() {
-    if (!funding) return;
-    await navigator.clipboard.writeText(funding);
+    if (!depositAddr) return;
+    await navigator.clipboard.writeText(depositAddr);
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   }
 
-  async function deposit(all = false) {
+  async function creditVault() {
     const orgId = getOrgId();
     if (!orgId) return;
     setBusy(true);
     setErr("");
     setMsg("");
     try {
-      let body: { amountMinor?: string } = {};
-      if (!all) {
-        const n = Number(amount);
-        if (!Number.isFinite(n) || n <= 0) throw new Error(t("fund.amountError"));
-        body = { amountMinor: String(Math.round(n * 1e6)) };
-      }
       const res = await api<{ amountMinor: string; depositHash: string }>(
         `/organizations/${orgId}/treasury/deposit`,
-        { method: "POST", orgId, body: JSON.stringify(body) },
+        { method: "POST", orgId, body: JSON.stringify({}) },
       );
       setMsg(
         t("fund.deposited", {
@@ -131,7 +125,6 @@ export function FundDepositModal({
           hash: shortAddr(res.depositHash),
         }),
       );
-      setAmount("");
       await load();
       onDeposited?.();
     } catch (e) {
@@ -153,15 +146,15 @@ export function FundDepositModal({
         </div>
 
         <div className="fund-wallet-card">
-          <p className="home-kicker">{t("fund.fundingWallet")}</p>
-          <p className="fund-addr">{funding ? shortAddr(funding) : t("fund.provisioning")}</p>
-          <p className="fund-addr-full">{funding || t("common.empty")}</p>
+          <p className="home-kicker">{t("fund.vaultAddress")}</p>
+          <p className="fund-addr">{depositAddr ? shortAddr(depositAddr) : t("fund.provisioning")}</p>
+          <p className="fund-addr-full">{depositAddr || t("common.empty")}</p>
           <div className="fund-actions">
-            <button type="button" className="home-chip" disabled={!funding} onClick={copyWallet}>
+            <button type="button" className="home-chip" disabled={!depositAddr} onClick={copyWallet}>
               {copied ? t("common.copied") : t("common.copyAddress")}
             </button>
-            {funding ? (
-              <a className="home-chip" href={`${EXPLORER}${funding}`} target="_blank" rel="noreferrer">
+            {depositAddr ? (
+              <a className="home-chip" href={`${EXPLORER}${depositAddr}`} target="_blank" rel="noreferrer">
                 {t("common.explorer")}
               </a>
             ) : null}
@@ -170,18 +163,12 @@ export function FundDepositModal({
 
         <div className="fund-bals">
           <div>
-            <span>{t("fund.walletUsdc")}</span>
-            <strong>{summary ? formatUsdc(walletUsdc) : t("common.empty")}</strong>
+            <span>{t("fund.available")}</span>
+            <strong>{summary ? formatUsdc(vaultUsdc) : t("common.empty")}</strong>
           </div>
           <div>
-            <span>{t("fund.walletOkb")}</span>
-            <strong>{summary ? formatOkb(summary.balances.fundingWalletOkbWei) : t("common.empty")}</strong>
-          </div>
-          <div>
-            <span>{t("fund.vault")}</span>
-            <strong>
-              {summary ? formatUsdc(summary.balances.vaultAvailableUsdcMinor) : t("common.empty")}
-            </strong>
+            <span>{t("fund.pending")}</span>
+            <strong>{summary ? formatUsdc(pendingUsdc) : t("common.empty")}</strong>
           </div>
         </div>
 
@@ -194,40 +181,18 @@ export function FundDepositModal({
         </div>
 
         <div className="fund-deposit-row">
-          <div className="fund-amount">
-            <label className="label" htmlFor="fund-amount">
-              {t("fund.amountUsdc")}
-            </label>
-            <input
-              id="fund-amount"
-              className="input"
-              inputMode="decimal"
-              placeholder={hasBalance ? formatUsdc(walletUsdc) : "0.00"}
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              disabled={busy}
-            />
-          </div>
-          <button
-            type="button"
-            className="btn-ghost"
-            disabled={busy || !hasBalance || !hasGas}
-            onClick={() => deposit(false)}
-          >
-            {busy ? t("common.working") : t("fund.deposit")}
-          </button>
           <button
             type="button"
             className="btn-dark"
-            disabled={busy || !hasBalance || !hasGas}
-            onClick={() => deposit(true)}
+            disabled={busy || !hasPending}
+            onClick={() => creditVault()}
           >
-            {busy ? t("common.working") : t("fund.depositAll")}
+            {busy ? t("common.working") : t("fund.creditVault")}
           </button>
         </div>
 
-        {!hasBalance && summary ? <p className="fund-hint">{t("fund.emptyHint")}</p> : null}
-        {hasBalance && !hasGas && summary ? <p className="fund-hint">{t("fund.gasHint")}</p> : null}
+        {!hasPending && summary ? <p className="fund-hint">{t("fund.emptyHint")}</p> : null}
+        {hasPending ? <p className="fund-hint">{t("fund.pendingHint")}</p> : null}
         {msg ? <p className="fund-ok">{msg}</p> : null}
         {err ? <p className="fund-err">{err}</p> : null}
       </div>

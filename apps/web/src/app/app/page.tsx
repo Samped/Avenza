@@ -167,12 +167,6 @@ export default function DashboardPage() {
   const fundingWallet =
     treasury?.fundingWalletAddress || org?.treasuryConfig?.fundingWalletAddress || null;
 
-  const vault =
-    treasury?.vaultAddress ||
-    org?.treasuryConfig?.vaultAddress ||
-    network?.contracts.treasury ||
-    null;
-
   const pulse = useMemo(() => {
     const pendingApprovals = approvals.filter((a) => a.status === "pending" || a.status === "PENDING").length;
     const needsReview = invoices.filter((i) =>
@@ -345,7 +339,7 @@ export default function DashboardPage() {
             <div className="home-card-head">
               <div>
                 <p className="home-kicker">{t("dash.treasuryKicker")}</p>
-                <h2>{t("dash.fundingWallet")}</h2>
+                <h2>{t("dash.businessVault")}</h2>
               </div>
               <button type="button" className="home-btn home-btn-dark home-btn-sm" onClick={() => setFundOpen(true)}>
                 {t("common.deposit")}
@@ -371,13 +365,13 @@ export default function DashboardPage() {
               </div>
               <div className="home-treasury-bals">
                 <div>
-                  <span>{t("dash.walletUsdc")}</span>
-                  <strong>{treasury ? formatUsdc(treasury.balances.fundingWalletUsdcMinor) : "—"}</strong>
+                  <span>{t("dash.availableUsdc")}</span>
+                  <strong>{treasury ? formatUsdc(treasury.balances.vaultAvailableUsdcMinor) : "—"}</strong>
                   <em>USDC</em>
                 </div>
                 <div>
-                  <span>{t("dash.vaultUsdc")}</span>
-                  <strong>{treasury ? formatUsdc(treasury.balances.vaultAvailableUsdcMinor) : "—"}</strong>
+                  <span>{t("dash.pendingUsdc")}</span>
+                  <strong>{treasury ? formatUsdc(treasury.balances.fundingWalletUsdcMinor) : "—"}</strong>
                   <em>USDC</em>
                 </div>
                 <div>
@@ -386,11 +380,9 @@ export default function DashboardPage() {
                   <em>{network?.settlementMode ?? "—"}</em>
                 </div>
                 <div>
-                  <span>{t("dash.vaultAddr")}</span>
-                  <strong className="font-mono">{vault ? shortAddr(vault) : "—"}</strong>
-                  <em>
-                    {t("dash.payeesErp", { payees: suppliers, erp: erp.length })}
-                  </em>
+                  <span>{t("dash.payeesLabel")}</span>
+                  <strong>{suppliers}</strong>
+                  <em>{t("dash.payeesErp", { payees: suppliers, erp: erp.length })}</em>
                 </div>
               </div>
             </div>

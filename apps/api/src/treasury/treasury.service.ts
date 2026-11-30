@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from "@nestjs/common";
@@ -16,8 +17,15 @@ import { AuditService } from "../audit/audit.service";
 import { decryptSecret } from "../crypto/secrets";
 import { provisionOrgWallet } from "./org-wallet";
 
+/** Minimum OKB wei on the org deposit wallet before approve+deposit (~0.001 OKB). */
+const MIN_DEPOSIT_GAS_WEI = 1_000_000_000_000_000n;
+/** Relayer tops the deposit wallet up to this when sponsoring gas (~0.003 OKB). */
+const SPONSOR_TOPUP_WEI = 3_000_000_000_000_000n;
+
 @Injectable()
 export class TreasuryService {
+  private readonly log = new Logger(TreasuryService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -105,6 +113,10 @@ export class TreasuryService {
       // RPC optional for local/dev — still return addresses
     }
 
+    // Per-org deposit address (EOA). BusinessTreasury is shared and cannot attribute
+    // bare ERC-20 transfers — exchanges must send to this unique address.
+    const depositAddress = funding;
+
     return {
       organizationId: orgId,
       onChainOrgId: cfg.onChainOrgId,
@@ -112,28 +124,65 @@ export class TreasuryService {
       usdcToken: usdc || null,
       vaultAddress: vault,
       fundingWalletAddress: funding,
+      /** Address to show users / exchanges — unique per org. */
+      depositAddress,
       balances: {
         fundingWalletUsdcMinor: fundingUsdc,
         fundingWalletOkbWei: fundingOkb,
         vaultAvailableUsdcMinor: vaultAvailable,
+        /** Spendable for settlement after auto-sweep. */
+        availableUsdcMinor: vaultAvailable,
+        pendingUsdcMinor: fundingUsdc,
       },
       instructions: {
-        fund: "Send native USDC (and a little OKB for gas) to the funding wallet address.",
+        fund: "Send native USDC on X Layer to your business vault address. Gas is sponsored automatically when funds are credited.",
         deposit:
-          "Call Deposit to vault to move USDC from the funding wallet into BusinessTreasury for this organization.",
-        settle: "Payments settle from the vault after TapeOut authorization — not from the funding wallet directly.",
+          "Inbound USDC is credited to your settlement balance automatically — no manual gas or second transfer.",
+        settle: "Payments settle from your credited vault balance after TapeOut authorization.",
       },
     };
   }
 
+  /** Top up the org deposit wallet with OKB from the relayer when gas is too low. */
+  private async sponsorDepositGas(to: `0x${string}`, chainId: number, rpc?: string) {
+    const relayerPk = process.env.RELAYER_PRIVATE_KEY as Hex | undefined;
+    if (!relayerPk) {
+      throw new ServiceUnavailableException(
+        "RELAYER_PRIVATE_KEY required to sponsor gas for vault deposits",
+      );
+    }
+    const publicClient = createXLayerPublicClient(chainId, rpc);
+    const bal = await publicClient.getBalance({ address: to });
+    if (bal >= MIN_DEPOSIT_GAS_WEI) return { sponsored: false as const, balance: bal };
+
+    const need = SPONSOR_TOPUP_WEI - bal;
+    const relayer = createXLayerWalletClient(chainId, relayerPk, rpc);
+    if (!relayer.account) throw new ServiceUnavailableException("Relayer wallet missing");
+
+    const relayerBal = await publicClient.getBalance({ address: relayer.account.address });
+    if (relayerBal < need + MIN_DEPOSIT_GAS_WEI) {
+      throw new BadRequestException(
+        "Platform gas sponsor is low on OKB — try again shortly or contact support.",
+      );
+    }
+
+    const hash = await relayer.sendTransaction({
+      to,
+      value: need,
+    });
+    await publicClient.waitForTransactionReceipt({ hash });
+    this.log.log(`Sponsored ${need.toString()} wei OKB → ${to} (${hash})`);
+    return { sponsored: true as const, hash, amountWei: need.toString() };
+  }
+
   /**
-   * Agentic ops: move USDC from the org funding wallet into BusinessTreasury
-   * for this organization's on-chain id.
+   * Move USDC from the org deposit wallet into BusinessTreasury for this org.
+   * Sponsors OKB gas automatically so users only send USDC from an exchange.
    */
   async depositToVault(orgId: string, actorId: string, amountMinor?: string) {
     const cfg = await this.ensureWallet(orgId);
     if (!cfg.fundingWalletAddress || !cfg.fundingWalletKeyEnc) {
-      throw new BadRequestException("Funding wallet not provisioned");
+      throw new BadRequestException("Vault deposit address not provisioned");
     }
     const vault = (cfg.vaultAddress || process.env.TREASURY_ADDRESS) as `0x${string}` | undefined;
     const usdc = process.env.USDC_TOKEN_ADDRESS as `0x${string}` | undefined;
@@ -151,29 +200,20 @@ export class TreasuryService {
     const publicClient = createXLayerPublicClient(chainId, rpc);
     const wallet = createXLayerWalletClient(chainId, pk, rpc);
     const account = wallet.account;
-    if (!account) throw new BadRequestException("Funding wallet account missing");
+    if (!account) throw new BadRequestException("Vault deposit wallet missing");
 
-    const [balance, okbBal] = await Promise.all([
-      publicClient.readContract({
-        address: usdc,
-        abi: erc20Abi,
-        functionName: "balanceOf",
-        args: [account.address],
-      }),
-      publicClient.getBalance({ address: account.address }),
-    ]);
+    const balance = await publicClient.readContract({
+      address: usdc,
+      abi: erc20Abi,
+      functionName: "balanceOf",
+      args: [account.address],
+    });
 
     const amount = amountMinor ? BigInt(amountMinor) : balance;
-    if (amount <= 0n) throw new BadRequestException("No USDC to deposit");
-    if (amount > balance) throw new BadRequestException("Amount exceeds funding wallet USDC balance");
-    // approve + deposit need native OKB gas on the funding wallet
-    if (okbBal < 50_000_000_000_000n) {
-      // ~0.00005 OKB
-      throw new BadRequestException(
-        `Funding wallet has no OKB for gas (balance ${okbBal.toString()} wei). ` +
-          `Send a little native OKB to ${account.address}, then retry Deposit.`,
-      );
-    }
+    if (amount <= 0n) throw new BadRequestException("No USDC to credit — send native USDC to your vault address first");
+    if (amount > balance) throw new BadRequestException("Amount exceeds inbound USDC on vault address");
+
+    await this.sponsorDepositGas(account.address, chainId, rpc);
 
     try {
       const approveHash = await wallet.writeContract({
@@ -204,6 +244,7 @@ export class TreasuryService {
           depositHash,
           fundingWallet: account.address,
           vault,
+          gasSponsored: true,
         },
       });
 
@@ -212,17 +253,40 @@ export class TreasuryService {
         approveHash,
         depositHash,
         fundingWalletAddress: account.address,
+        depositAddress: account.address,
         vaultAddress: vault,
       };
     } catch (e) {
-      if (e instanceof BadRequestException) throw e;
+      if (e instanceof BadRequestException || e instanceof ServiceUnavailableException) throw e;
       const msg = (e as Error).message || String(e);
-      if (/insufficient|gas|funds|allowance/i.test(msg)) {
-        throw new BadRequestException(
-          `Deposit failed: ${msg}. Ensure the funding wallet has native OKB for gas and USDC allowance can be set.`,
-        );
-      }
-      throw new BadRequestException(`Deposit failed: ${msg}`);
+      throw new BadRequestException(`Vault credit failed: ${msg}`);
     }
+  }
+
+  /**
+   * If inbound USDC is sitting on the deposit address, credit it into the org vault.
+   * No-op when empty. Used before settle so users can pay right after an exchange send.
+   */
+  async sweepInboundUsdc(orgId: string, actorId: string) {
+    const cfg = await this.ensureWallet(orgId);
+    if (!cfg.fundingWalletAddress || !cfg.fundingWalletKeyEnc) {
+      return { swept: false as const, reason: "no_wallet" };
+    }
+    const usdc = process.env.USDC_TOKEN_ADDRESS as `0x${string}` | undefined;
+    if (!usdc) return { swept: false as const, reason: "no_usdc" };
+
+    const chainId = cfg.chainId || Number(process.env.XLAYER_CHAIN_ID || 196);
+    const rpc = process.env.XLAYER_RPC_URL;
+    const publicClient = createXLayerPublicClient(chainId, rpc);
+    const bal = await publicClient.readContract({
+      address: usdc,
+      abi: erc20Abi,
+      functionName: "balanceOf",
+      args: [cfg.fundingWalletAddress as `0x${string}`],
+    });
+    if (bal <= 0n) return { swept: false as const, reason: "empty" };
+
+    const result = await this.depositToVault(orgId, actorId);
+    return { swept: true as const, ...result };
   }
 }
