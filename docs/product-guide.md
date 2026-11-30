@@ -87,7 +87,7 @@ Three compose modes:
 | Mode | Flow |
 |------|------|
 | **Invoice** | Approved invoice → authorize (TapeOut) → execute |
-| **Direct** | Verified payee/address → create → approve if required → authorize → execute |
+| **Direct** | Paste address (or pick client) → confirm → allowlist + pay in one step → authorize → execute |
 | **Group** | Batch lines → approve if required → settle lines |
 
 Rules that matter for real funds:

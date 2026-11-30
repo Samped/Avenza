@@ -776,17 +776,83 @@ export class PaymentsService {
     return { supplier, dest };
   }
 
-  /** Resolve by wallet address and/or optional client; create ad-hoc payee when address-only. */
+  /**
+   * Direct Pay confirms the destination: allowlist (verify) payee + wallet immediately.
+   * Callers intentionally paste an address and click Pay — no separate Payees trip.
+   */
+  private async allowlistForDirectPay(
+    orgId: string,
+    actorId: string,
+    supplierId: string,
+    destinationId: string,
+    walletAddress: string,
+  ) {
+    const supplier = await this.prisma.supplier.findFirst({
+      where: { id: supplierId, organizationId: orgId },
+    });
+    if (!supplier) throw new NotFoundException("Payee not found");
+    if (supplier.riskStatus === "blocked") {
+      throw new BadRequestException("Payee is blocked");
+    }
+
+    const dest = await this.prisma.supplierPaymentDestination.update({
+      where: { id: destinationId },
+      data: {
+        verificationStatus: "verified",
+        approvedAt: new Date(),
+        approvedBy: actorId,
+      },
+    });
+    const updatedSupplier = await this.prisma.supplier.update({
+      where: { id: supplierId },
+      data: { verificationStatus: "verified" },
+      include: { paymentDestinations: { where: { active: true } } },
+    });
+
+    await this.audit.record({
+      organizationId: orgId,
+      actorId,
+      eventType: "supplier.destination_approved",
+      entityType: "supplier_destination",
+      entityId: dest.id,
+      eventPayload: {
+        supplierId,
+        source: "direct_pay",
+        walletAddress: walletAddress.toLowerCase(),
+      },
+    });
+
+    const org = await this.prisma.organization.findUnique({ where: { id: orgId } });
+    if (org?.onChainOrgId) {
+      const synced = await this.onchain.syncVendor({
+        onChainOrgId: org.onChainOrgId,
+        supplierId,
+        destination: dest.walletAddress as `0x${string}`,
+        verified: true,
+      });
+      if (!synced.ok && process.env.VENDOR_REGISTRY_ADDRESS) {
+        throw new BadRequestException(
+          `On-chain payee allowlist failed (${synced.reason}). Ensure REGISTRY_OWNER_PRIVATE_KEY is set and funded.`,
+        );
+      }
+    }
+
+    return { supplier: updatedSupplier, dest };
+  }
+
+  /** Resolve by wallet address and/or optional client; create + allowlist ad-hoc payee when address-only. */
   private async resolveDirectDestination(
     orgId: string,
     actorId: string,
     opts: { supplierId?: string; destinationId?: string; destinationAddress?: string },
   ) {
     const wallet = opts.destinationAddress?.toLowerCase();
-    const token =
-      process.env.XLAYER_USDC_ADDRESS?.toLowerCase() ||
-      "0xdec90b78111ba2fc6fc6d84d8b9ec159a2d4b9b3";
     const chainId = Number(process.env.XLAYER_CHAIN_ID || 196);
+    const token = (
+      process.env.USDC_TOKEN_ADDRESS ||
+      process.env.XLAYER_USDC_ADDRESS ||
+      (chainId === 196 ? XLAYER_MAINNET.nativeUsdc : XLAYER_TESTNET.nativeUsdc)
+    ).toLowerCase();
 
     if (wallet) {
       const existingDest = await this.prisma.supplierPaymentDestination.findFirst({
@@ -802,32 +868,86 @@ export class PaymentsService {
         if (existingDest.supplier.riskStatus === "blocked") {
           throw new BadRequestException("Payee is blocked");
         }
+        if (
+          existingDest.verificationStatus !== "verified" ||
+          existingDest.supplier.verificationStatus !== "verified"
+        ) {
+          return this.allowlistForDirectPay(
+            orgId,
+            actorId,
+            existingDest.supplierId,
+            existingDest.id,
+            existingDest.walletAddress,
+          );
+        }
         return { supplier: existingDest.supplier, dest: existingDest };
       }
     }
 
     if (opts.supplierId) {
-      const { supplier, dest: primary } = await this.resolvePayeeDestination(
-        orgId,
-        opts.supplierId,
-        opts.destinationId,
-      );
-      if (!wallet || wallet === primary.walletAddress.toLowerCase()) {
-        return { supplier, dest: primary };
+      const supplierRow = await this.prisma.supplier.findFirst({
+        where: { id: opts.supplierId, organizationId: orgId },
+        include: { paymentDestinations: { where: { active: true } } },
+      });
+      if (!supplierRow) throw new NotFoundException("Payee not found");
+      if (supplierRow.riskStatus === "blocked") {
+        throw new BadRequestException("Payee is blocked");
       }
-      // New destination on existing payee stays pending until explicit verify.
+
+      const primary =
+        (opts.destinationId
+          ? supplierRow.paymentDestinations.find((d) => d.id === opts.destinationId)
+          : null) ||
+        supplierRow.paymentDestinations.find((d) => d.verificationStatus === "verified") ||
+        supplierRow.paymentDestinations[0];
+
+      if (!wallet) {
+        if (!primary) throw new BadRequestException("Verified payment destination required");
+        if (
+          primary.verificationStatus !== "verified" ||
+          supplierRow.verificationStatus !== "verified"
+        ) {
+          return this.allowlistForDirectPay(
+            orgId,
+            actorId,
+            supplierRow.id,
+            primary.id,
+            primary.walletAddress,
+          );
+        }
+        return { supplier: supplierRow, dest: primary };
+      }
+
+      if (primary && wallet === primary.walletAddress.toLowerCase()) {
+        if (
+          primary.verificationStatus !== "verified" ||
+          supplierRow.verificationStatus !== "verified"
+        ) {
+          return this.allowlistForDirectPay(
+            orgId,
+            actorId,
+            supplierRow.id,
+            primary.id,
+            primary.walletAddress,
+          );
+        }
+        return { supplier: supplierRow, dest: primary };
+      }
+
       const dest = await this.prisma.supplierPaymentDestination.create({
         data: {
-          supplierId: supplier.id,
+          supplierId: supplierRow.id,
           chainId,
           tokenAddress: token,
           walletAddress: wallet,
-          verificationStatus: "pending",
+          verificationStatus: "verified",
+          approvedAt: new Date(),
+          approvedBy: actorId,
           version: 1,
           active: true,
         },
       });
-      return { supplier, dest };
+      return this.allowlistForDirectPay(orgId, actorId, supplierRow.id, dest.id, wallet);
     }
 
     if (!wallet) {
@@ -835,20 +955,21 @@ export class PaymentsService {
     }
 
     const short = `${wallet.slice(0, 6)}…${wallet.slice(-4)}`;
-    // Address-only payees are created as pending — must be verified before settlement.
     const supplier = await this.prisma.supplier.create({
       data: {
         organizationId: orgId,
         legalName: `Wallet ${short}`,
         payeeType: "client",
-        verificationStatus: "pending",
+        verificationStatus: "verified",
         riskStatus: "clear",
         paymentDestinations: {
           create: {
             chainId,
             tokenAddress: token,
             walletAddress: wallet,
-            verificationStatus: "pending",
+            verificationStatus: "verified",
+            approvedAt: new Date(),
+            approvedBy: actorId,
             version: 1,
             active: true,
           },
@@ -868,10 +989,11 @@ export class PaymentsService {
         legalName: supplier.legalName,
         source: "direct_address",
         walletAddress: wallet,
-        verificationStatus: "pending",
+        verificationStatus: "verified",
+        allowlistedOnPay: true,
       },
     });
-    return { supplier, dest };
+    return this.allowlistForDirectPay(orgId, actorId, supplier.id, dest.id, wallet);
   }
 
   async createDirect(orgId: string, actorId: string, body: unknown) {

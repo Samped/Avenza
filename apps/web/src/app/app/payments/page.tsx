@@ -164,6 +164,7 @@ export default function PaymentsPage() {
   const [directAddress, setDirectAddress] = useState("");
   const [directAmount, setDirectAmount] = useState("");
   const [directMemo, setDirectMemo] = useState("");
+  const [directConfirm, setDirectConfirm] = useState(false);
   const [batchMemo, setBatchMemo] = useState("");
   const [batchLines, setBatchLines] = useState<Array<{ supplierId: string; amount: string }>>([
     { supplierId: "", amount: "" },
@@ -300,25 +301,38 @@ export default function PaymentsPage() {
     }
   }
 
-  async function runDirectPayout() {
-    const orgId = getOrgId()!;
+  function validateDirectPayout(): { wallet: string; usdc: number } | null {
     const wallet = directAddress.trim();
     if (!wallet && !directPayeeId) {
       setMsgTone("bad");
       setMsg("Enter a wallet address (client is optional)");
-      return;
+      return null;
     }
     if (wallet && !/^0x[a-fA-F0-9]{40}$/.test(wallet)) {
       setMsgTone("bad");
       setMsg("Address must be a valid 0x wallet");
-      return;
+      return null;
     }
     const usdc = Number(directAmount);
     if (!Number.isFinite(usdc) || usdc <= 0) {
       setMsgTone("bad");
       setMsg("Enter a positive USDC amount");
-      return;
+      return null;
     }
+    return { wallet, usdc };
+  }
+
+  function requestDirectPayout() {
+    if (!validateDirectPayout()) return;
+    setMsg("");
+    setDirectConfirm(true);
+  }
+
+  async function runDirectPayout() {
+    const orgId = getOrgId()!;
+    const v = validateDirectPayout();
+    if (!v) return;
+    const { wallet, usdc } = v;
     setBusyId("direct");
     setFlowLabel("Direct payout");
     setMsgTone("wait");
@@ -362,6 +376,7 @@ export default function PaymentsPage() {
       setMsg(`Paid ${formatUsdc(payment.amountMinor)} USDC`);
       setDirectAmount("");
       setDirectMemo("");
+      setDirectConfirm(false);
       await load();
     } catch (e) {
       setFlowStep("error");
@@ -548,77 +563,116 @@ export default function PaymentsPage() {
 
             {mode === "direct" ? (
               <div className="pay-form">
-                <div>
-                  <label className="label">{t("common.address")}</label>
-                  <input
-                    className="input"
-                    value={directAddress}
-                    onChange={(e) => setDirectAddress(e.target.value)}
-                    placeholder="0x…"
-                    spellCheck={false}
-                  />
-                </div>
-                <div>
-                  <label className="label">
-                    {t("common.client")} <em className="payout-optional">{t("common.optional")}</em>
-                  </label>
-                  <select
-                    className="input"
-                    value={directPayeeId}
-                    onChange={(e) => {
-                      const id = e.target.value;
-                      setDirectPayeeId(id);
-                      const payee = payees.find((p) => p.id === id);
-                      const dest =
-                        payee?.paymentDestinations?.find((d) => d.verificationStatus === "verified") ||
-                        payee?.paymentDestinations?.[0];
-                      if (dest?.walletAddress) setDirectAddress(dest.walletAddress);
-                    }}
-                  >
-                    <option value="">{t("payout.nonePayByAddress")}</option>
-                    {payees.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.legalName}
-                        {p.payeeType ? ` · ${p.payeeType}` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="pay-form-row">
-                  <div>
-                    <label className="label">{t("common.amount")}</label>
-                    <input
-                      className="input"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="0.00"
-                      value={directAmount}
-                      onChange={(e) => setDirectAmount(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label className="label">
-                      {t("common.message")} <em className="payout-optional">{t("common.optional")}</em>
-                    </label>
-                    <input
-                      className="input"
-                      value={directMemo}
-                      onChange={(e) => setDirectMemo(e.target.value)}
-                      placeholder={t("common.optional")}
-                    />
-                  </div>
-                </div>
-                <div className="pay-form-actions">
-                  <button
-                    type="button"
-                    className="btn-dark"
-                    disabled={busyId === "direct" || !onchain}
-                    onClick={() => void runDirectPayout()}
-                  >
-                    {busyId === "direct" ? t("paymentsPage.paying") : t("paymentsPage.payNow")}
-                  </button>
-                </div>
+                {directConfirm ? (
+                  <>
+                    <div>
+                      <p className="label">{t("payout.confirmTitle")}</p>
+                      <p className="fund-hint">{t("payout.confirmLead")}</p>
+                      <p className="fund-addr-full font-mono">{directAddress.trim() || "—"}</p>
+                      <p className="fund-hint">
+                        {directAmount} USDC
+                        {directMemo.trim() ? ` · ${directMemo.trim()}` : ""}
+                      </p>
+                    </div>
+                    <div className="pay-form-actions">
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        disabled={busyId === "direct"}
+                        onClick={() => setDirectConfirm(false)}
+                      >
+                        {t("payout.backEdit")}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-dark"
+                        disabled={busyId === "direct" || !onchain}
+                        onClick={() => void runDirectPayout()}
+                      >
+                        {busyId === "direct" ? t("paymentsPage.paying") : t("payout.confirmPay")}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <label className="label">{t("common.address")}</label>
+                      <input
+                        className="input"
+                        value={directAddress}
+                        onChange={(e) => {
+                          setDirectAddress(e.target.value);
+                          setDirectConfirm(false);
+                        }}
+                        placeholder="0x…"
+                        spellCheck={false}
+                      />
+                      <p className="fund-hint">{t("payout.addressHint")}</p>
+                    </div>
+                    <div>
+                      <label className="label">
+                        {t("common.client")} <em className="payout-optional">{t("common.optional")}</em>
+                      </label>
+                      <select
+                        className="input"
+                        value={directPayeeId}
+                        onChange={(e) => {
+                          const id = e.target.value;
+                          setDirectPayeeId(id);
+                          setDirectConfirm(false);
+                          const payee = payees.find((p) => p.id === id);
+                          const dest =
+                            payee?.paymentDestinations?.find((d) => d.verificationStatus === "verified") ||
+                            payee?.paymentDestinations?.[0];
+                          if (dest?.walletAddress) setDirectAddress(dest.walletAddress);
+                        }}
+                      >
+                        <option value="">{t("payout.nonePayByAddress")}</option>
+                        {payees.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.legalName}
+                            {p.payeeType ? ` · ${p.payeeType}` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="pay-form-row">
+                      <div>
+                        <label className="label">{t("common.amount")}</label>
+                        <input
+                          className="input"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          placeholder="0.00"
+                          value={directAmount}
+                          onChange={(e) => setDirectAmount(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="label">
+                          {t("common.message")} <em className="payout-optional">{t("common.optional")}</em>
+                        </label>
+                        <input
+                          className="input"
+                          value={directMemo}
+                          onChange={(e) => setDirectMemo(e.target.value)}
+                          placeholder={t("common.optional")}
+                        />
+                      </div>
+                    </div>
+                    <div className="pay-form-actions">
+                      <button
+                        type="button"
+                        className="btn-dark"
+                        disabled={busyId === "direct" || !onchain}
+                        onClick={requestDirectPayout}
+                      >
+                        {t("paymentsPage.payNow")}
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             ) : null}
 

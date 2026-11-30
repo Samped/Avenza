@@ -65,6 +65,7 @@ export function PayoutModal({
   const [payeeId, setPayeeId] = useState("");
   const [amount, setAmount] = useState("");
   const [memo, setMemo] = useState("");
+  const [directConfirm, setDirectConfirm] = useState(false);
 
   const [batchMemo, setBatchMemo] = useState("");
   const [lines, setLines] = useState<Array<{ address: string; supplierId: string; amount: string; memo: string }>>([
@@ -78,6 +79,7 @@ export function PayoutModal({
     setMsg("");
     setMsgTone("");
     setBusy(false);
+    setDirectConfirm(false);
     const orgId = getOrgId();
     if (!orgId) return;
     setLoading(true);
@@ -100,25 +102,39 @@ export function PayoutModal({
     if (wallet) setAddress(wallet);
   }
 
-  async function runDirect() {
-    const orgId = getOrgId()!;
+  function validateDirect(): { wallet: string; usdc: number } | null {
     const wallet = address.trim();
     if (!wallet && !payeeId) {
       setMsgTone("bad");
       setMsg("Enter a wallet address (client is optional)");
-      return;
+      return null;
     }
     if (wallet && !ADDR_RE.test(wallet)) {
       setMsgTone("bad");
       setMsg("Address must be a valid 0x wallet");
-      return;
+      return null;
     }
     const usdc = Number(amount);
     if (!Number.isFinite(usdc) || usdc <= 0) {
       setMsgTone("bad");
       setMsg("Enter a positive USDC amount");
-      return;
+      return null;
     }
+    return { wallet, usdc };
+  }
+
+  function requestDirectPay() {
+    const v = validateDirect();
+    if (!v) return;
+    setMsg("");
+    setDirectConfirm(true);
+  }
+
+  async function runDirect() {
+    const orgId = getOrgId()!;
+    const v = validateDirect();
+    if (!v) return;
+    const { wallet, usdc } = v;
     setBusy(true);
     setMsgTone("wait");
     setMsg("Paying…");
@@ -154,6 +170,7 @@ export function PayoutModal({
       setMsg(`Paid ${formatUsdc(executed.amountMinor || payment.amountMinor)} USDC`);
       setAmount("");
       setMemo("");
+      setDirectConfirm(false);
       onPaid?.();
     } catch (e) {
       setMsgTone("bad");
@@ -287,69 +304,105 @@ export function PayoutModal({
           <p className="fund-hint">{t("payout.loading")}</p>
         ) : mode === "direct" ? (
           <div className="fund-modal">
-            <div>
-              <label className="label">{t("payout.address")}</label>
-              <input
-                className="input"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                placeholder="0x…"
-                spellCheck={false}
-                disabled={busy}
-              />
-            </div>
-            <div>
-              <label className="label">
-                {t("payout.clientOptional")} <em className="payout-optional">{t("common.optional")}</em>
-              </label>
-              <select
-                className="input"
-                value={payeeId}
-                onChange={(e) => onPickClient(e.target.value)}
-                disabled={busy}
-              >
-                <option value="">{t("payout.nonePayByAddress")}</option>
-                {payees.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.legalName}
-                    {p.payeeType ? ` · ${p.payeeType}` : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="label">{t("payout.amountUsdc")}</label>
-              <input
-                className="input"
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="0.00"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                disabled={busy}
-              />
-            </div>
-            <div>
-              <label className="label">
-                {t("payout.messageOptional")} <em className="payout-optional">{t("common.optional")}</em>
-              </label>
-              <input
-                className="input"
-                value={memo}
-                onChange={(e) => setMemo(e.target.value)}
-                placeholder={t("payout.messagePlaceholder")}
-                disabled={busy}
-              />
-            </div>
-            <div className="fund-actions">
-              <button type="button" className="btn-dark" disabled={busy} onClick={() => void runDirect()}>
-                {busy ? t("payout.paying") : t("payout.payNow")}
-              </button>
-              <Link href="/app/payments" className="btn-ghost btn-sm" onClick={onClose}>
-                {t("payout.fullLedger")}
-              </Link>
-            </div>
+            {directConfirm ? (
+              <>
+                <div className="fund-step">
+                  <span className="fund-step-num">✓</span>
+                  <div>
+                    <strong>{t("payout.confirmTitle")}</strong>
+                    <p>{t("payout.confirmLead")}</p>
+                  </div>
+                </div>
+                <p className="fund-addr-full font-mono">{address.trim() || "—"}</p>
+                <p className="fund-hint">
+                  {amount} USDC
+                  {memo.trim() ? ` · ${memo.trim()}` : ""}
+                </p>
+                <div className="fund-actions">
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    disabled={busy}
+                    onClick={() => setDirectConfirm(false)}
+                  >
+                    {t("payout.backEdit")}
+                  </button>
+                  <button type="button" className="btn-dark" disabled={busy} onClick={() => void runDirect()}>
+                    {busy ? t("payout.paying") : t("payout.confirmPay")}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div>
+                  <label className="label">{t("payout.address")}</label>
+                  <input
+                    className="input"
+                    value={address}
+                    onChange={(e) => {
+                      setAddress(e.target.value);
+                      setDirectConfirm(false);
+                    }}
+                    placeholder="0x…"
+                    spellCheck={false}
+                    disabled={busy}
+                  />
+                  <p className="fund-hint">{t("payout.addressHint")}</p>
+                </div>
+                <div>
+                  <label className="label">
+                    {t("payout.clientOptional")} <em className="payout-optional">{t("common.optional")}</em>
+                  </label>
+                  <select
+                    className="input"
+                    value={payeeId}
+                    onChange={(e) => onPickClient(e.target.value)}
+                    disabled={busy}
+                  >
+                    <option value="">{t("payout.nonePayByAddress")}</option>
+                    {payees.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.legalName}
+                        {p.payeeType ? ` · ${p.payeeType}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="label">{t("payout.amountUsdc")}</label>
+                  <input
+                    className="input"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="0.00"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    disabled={busy}
+                  />
+                </div>
+                <div>
+                  <label className="label">
+                    {t("payout.messageOptional")} <em className="payout-optional">{t("common.optional")}</em>
+                  </label>
+                  <input
+                    className="input"
+                    value={memo}
+                    onChange={(e) => setMemo(e.target.value)}
+                    placeholder={t("payout.messagePlaceholder")}
+                    disabled={busy}
+                  />
+                </div>
+                <div className="fund-actions">
+                  <button type="button" className="btn-dark" disabled={busy} onClick={requestDirectPay}>
+                    {t("payout.payNow")}
+                  </button>
+                  <Link href="/app/payments" className="btn-ghost btn-sm" onClick={onClose}>
+                    {t("payout.fullLedger")}
+                  </Link>
+                </div>
+              </>
+            )}
           </div>
         ) : (
           <div className="fund-modal">
