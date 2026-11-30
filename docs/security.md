@@ -29,11 +29,11 @@ Enterprise threat model and control baseline for AVENZA on X Layer mainnet.
 
 | Secret | Protects |
 |--------|----------|
-| `ENCRYPTION_KEY` | Funding wallet keys, ERP credentials, webhook secrets, document bytes (AES-256-GCM) |
+| `ENCRYPTION_KEY` | Business vault EOA keys, ERP credentials, webhook secrets, document bytes (AES-256-GCM) |
 | `AVENZA_FIELD_ENCRYPTION_KEY` | Memos, invoice extraction JSON, org/supplier contact fields |
 | `JWT_SECRET` / `SESSION_SECRET` | Session integrity |
-| `RELAYER_PRIVATE_KEY` | Settlement gas (hot wallet; OKB only) |
-| `REGISTRY_OWNER_PRIVATE_KEY` | On-chain registry writes |
+| `RELAYER_PRIVATE_KEY` | Settlement gas + vault-credit gas sponsorship (hot wallet; OKB only — never customer USDC) |
+| `REGISTRY_OWNER_PRIVATE_KEY` | On-chain registry writes (vendor / policy / controls) |
 
 **On-chain is not encrypted.** Amounts, destinations, and TapeOut inputs are public. Integrity uses SHA-256 payment commitments + policy/TapeOut gates — not ciphertext.
 
@@ -47,6 +47,7 @@ Migrate legacy plaintext: `npm run encrypt:fields -w @avenza/api` (idempotent).
 
 - [x] Double-pay after `PAYMENT_FAILED` blocked; execute retry on same payment id  
 - [x] Org GET strips `fundingWalletKeyEnc`; production requires `ENCRYPTION_KEY`  
+- [x] Per-org vault deposit address + sponsored gas credit into `BusinessTreasury`  
 - [x] On-chain vendor eligibility when registry wired  
 - [x] Partner API cannot forge admin approvals  
 - [x] Rate limit + `INTERNAL_WEBHOOK_TOKEN` + TapeOut fallback off on mainnet  
@@ -72,6 +73,12 @@ Migrate legacy plaintext: `npm run encrypt:fields -w @avenza/api` (idempotent).
 - Confirmations ≥ 3 before `PAYMENT_CONFIRMED` on mainnet  
 - Audit events include TapeOut metadata on authorize / settle / fail  
 - Health: `/api/v1/health` reports `chainId`, DB, Redis, RPC  
+- Vault credit: relayer-sponsored OKB; settle path sweeps pending inbound USDC when possible  
+- Shared `BusinessTreasury` address is never advertised as a customer deposit target  
+
+## Related
+
+- [Treasury & business vault](./treasury.md)
 
 ## Incident response (summary)
 

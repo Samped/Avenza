@@ -107,7 +107,8 @@ curl -s https://avenza-api-7p71.onrender.com/api/v1/health
 - [ ] Register / login on https://avenzafinance.site  
 - [ ] CORS allows console origin (no browser CORS errors)  
 - [ ] Relayer funded with OKB  
-- [ ] Org vault funded with **native** USDC  
+- [ ] Org **business vault address** funded with **native** USDC (credit / auto-sweep); relayer OKB sufficient for gas sponsor  
+- [ ] `REGISTRY_OWNER_PRIVATE_KEY` or `DEPLOYER_PRIVATE_KEY` set for registry sync  
 - [ ] 1 USDC smoke settle visible on OKLink  
 
 See [mainnet-go-live.md](./mainnet-go-live.md).

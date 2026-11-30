@@ -140,6 +140,22 @@ Prefix: `/organizations/:orgId/payments`
 
 ---
 
+## Treasury
+
+Prefix: `/organizations/:orgId/treasury`
+
+| Method | Path | Permission | Description |
+|--------|------|------------|-------------|
+| `GET` | `/` | `treasury:read` | Vault summary: `depositAddress`, balances (`available` / `pending`), instructions |
+| `POST` | `/ensure-wallet` | `treasury:manage` | Idempotent provision of per-org vault address |
+| `POST` | `/deposit` | `treasury:manage` | Sponsor OKB if needed; credit pending (or `amountMinor`) into `BusinessTreasury` |
+
+**Deposit body (optional):** `{ "amountMinor": "<integer string>" }` — omit to credit all pending inbound USDC.
+
+Custody keys are never returned. Full model: [treasury.md](./treasury.md).
+
+---
+
 ## Reconciliation, ERP, audit
 
 | Area | Prefix | Key permission |

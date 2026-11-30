@@ -26,6 +26,15 @@ export const DOC_CATALOG: DocMeta[] = [
     file: "product-guide.md",
   },
   {
+    slug: "treasury",
+    title: "Treasury & business vault",
+    titleZh: "金库与企业金库",
+    description:
+      "Per-org vault address, sponsored gas, Available vs Pending, and settlement custody.",
+    descriptionZh: "每组织金库地址、Gas 代付、可用/待入账与结算托管模型。",
+    file: "treasury.md",
+  },
+  {
     slug: "architecture",
     title: "Architecture",
     titleZh: "架构",

@@ -78,7 +78,7 @@ NEXT_PUBLIC_EXPLORER_TX_BASE=https://www.oklink.com/xlayer/tx
 NEXT_PUBLIC_EXPLORER_ADDRESS_BASE=https://www.oklink.com/xlayer/address/
 ```
 
-Set `DEPLOYER_PRIVATE_KEY` / `RELAYER_PRIVATE_KEY` locally (never commit). Relayer must differ from deployer and hold OKB for gas. Fund **native** USDC into `BusinessTreasury` per org.
+Set `DEPLOYER_PRIVATE_KEY` / `RELAYER_PRIVATE_KEY` locally (never commit). Relayer must differ from deployer and hold OKB for settle gas **and** vault-credit sponsorship. Fund orgs via each workspace’s **business vault address** (Overview) — not by sending USDC to the shared `BusinessTreasury` contract. See [treasury.md](./treasury.md).
 
 Machine-readable snapshot: [`hackathon/deployed-mainnet.json`](./hackathon/deployed-mainnet.json). Ops: [mainnet-go-live.md](./mainnet-go-live.md).
 

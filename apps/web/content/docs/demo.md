@@ -36,7 +36,7 @@ Prerequisites: [hosting-render-vercel.md](./hosting-render-vercel.md), [deployme
 1. Open https://avenzafinance.site → Create account (or admin login).  
 2. Create workspace; verify payee.  
 3. Confirm API health: `curl -s https://avenza-api-7p71.onrender.com/api/v1/health` → `chainId: 196`.  
-4. Fund relayer with OKB; deposit **native** USDC into `BusinessTreasury` (`0x951adC47425FB4441A3D057d3e10Fa5D4eC27Ed1`).  
+4. Fund relayer with OKB; send **native** USDC to the org **business vault address** (Overview), then Credit vault (or pay — auto-sweep). Do not send customer USDC to the shared `BusinessTreasury` contract.  
 5. Run a **1 USDC** payable through approve → authorize → settle.  
 6. Confirm ≥3 confirmations and OKLink mainnet tx links.  
 

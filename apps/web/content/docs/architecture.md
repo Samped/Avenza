@@ -27,7 +27,7 @@ Production hosts: [hosting-render-vercel.md](./hosting-render-vercel.md) · addr
 2. **Backend** orchestrates workflow, RBAC, idempotency, and policy input preparation.  
 3. **TapeOut** evaluates deterministic NAND circuits (`eval`) — publicly re-runnable.  
 4. **Solidity** independently re-checks org status, approvals, vendor eligibility, policy version, spend constraints, pause state, and replay protection; when a processor is registered it **re-runs** TapeOut `eval`.  
-5. **BusinessTreasury** holds organization-deposited native USDC; the relayer cannot move funds without a fresh, unconsumed authorization.
+5. **BusinessTreasury** holds organization-**credited** native USDC (ledger per `organizationId`). Customers fund a **per-org vault address** (EOA); the API sponsors gas and calls `deposit` so attribution stays correct. The shared treasury contract is **not** a customer deposit target. The relayer cannot move funds without a fresh, unconsumed authorization. See [treasury.md](./treasury.md).
 
 ## Component map
 
@@ -87,6 +87,7 @@ Simulation never silently pretends to be a mainnet success without the explicit 
 
 ## Related docs
 
+- [Treasury & business vault](./treasury.md)  
 - [TapeOut & X Layer](./tapeout-xlayer.md)  
 - [Smart contracts](./contracts.md)  
 - [API](./api.md)  

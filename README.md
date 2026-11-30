@@ -21,7 +21,9 @@ Traditional AP tools stop at workflow. Crypto settlement tools often skip policy
 1. Humans (and optional AI assist) review invoices — **AI never authorizes money**.
 2. Versioned **payment policies** bind to a TapeOut processor + circuit ID.
 3. On authorization, the API calls TapeOut `eval` on X Layer; Solidity **re-runs** that eval when a processor is registered.
-4. Only then may the relayer execute against `BusinessTreasury`, which holds **org-deposited** native USDC.
+4. Only then may the relayer execute against `BusinessTreasury`, which holds **org-credited** native USDC.
+
+**Business vault:** each workspace gets a unique **deposit address** (Overview). Send **native X Layer USDC** there from an exchange; the API **sponsors OKB gas** and credits `BusinessTreasury` automatically on **Credit vault** or before settle. Do **not** send customer USDC to the shared treasury contract address — it cannot attribute bare transfers to an org. Details: [docs/treasury.md](docs/treasury.md).
 
 **Trust rule:** circuit evaluation alone is not payment. Approvals, vendor eligibility, replay protection, pause controls, and treasury balance still apply.
 
@@ -73,7 +75,7 @@ Flow: **Create account → Create workspace → Console**. Workspace creation is
 
 | Module | What it does |
 |--------|----------------|
-| **Overview** | KPIs, funding wallet / deposit, settlement charts, queue, shortcuts |
+| **Overview** | KPIs, business vault address / Available·Pending, settlement charts, queue, shortcuts |
 | **Invoices** | Upload / extract / verify AP invoices |
 | **Approvals** | Dual-control decisions and approval tiers |
 | **Payees** | Counterparties + payment destinations (verify before settle) |
@@ -105,12 +107,13 @@ Invoice DRAFT → SUBMITTED → EXTRACTING → UNDER_REVIEW → VERIFIED
     → PAYMENT_SUBMITTED → PAYMENT_CONFIRMED → RECONCILIATION_PENDING → COMPLETED
 ```
 
-1. **Supplier + destination** verified and approved.
-2. **Invoice** verified and approved under the org’s approval rules.
-3. **Payment** created (idempotency key required).
-4. **Authorize** runs local policy checks **and** TapeOut `eval(circuitId, inputs)` on X Layer.
-5. **Execute** calls `PaymentAuthorization.authorize` then `BusinessTreasury.executeAuthorizedPayment` when contracts + relayer are configured. Without contracts/relayer, settlement stays **blocked**.
-6. **Status** waits for required confirmations, then reconciliation / complete. After a failed settle, **retry execute on the same payment** — do not create a new one.
+1. **Fund** — send native USDC to the org **business vault address**; credit (or auto-sweep on settle) so **Available** covers amount + fees.
+2. **Supplier + destination** verified and approved.
+3. **Invoice** verified and approved under the org’s approval rules.
+4. **Payment** created (idempotency key required).
+5. **Authorize** runs local policy checks **and** TapeOut `eval(circuitId, inputs)` on X Layer; registries (vendor / policy / controls) are synced when configured.
+6. **Execute** calls `PaymentAuthorization.authorize` then `BusinessTreasury.executeAuthorizedPayment` when contracts + relayer are configured. Without contracts/relayer, settlement stays **blocked**.
+7. **Status** waits for required confirmations, then reconciliation / complete. After a failed settle, **retry execute on the same payment** — do not create a new one.
 
 Illegal invoice transitions are rejected via `@avenza/shared` `INVOICE_TRANSITIONS`.
 
@@ -249,6 +252,7 @@ Browse in the console at **`/app/docs`**, publicly at **`/docs`**, or in the rep
 | [docs/README.md](docs/README.md) | Documentation index |
 | [docs/getting-started.md](docs/getting-started.md) | Install, env, run, seed, troubleshooting |
 | [docs/product-guide.md](docs/product-guide.md) | Console modules and operator workflows |
+| [docs/treasury.md](docs/treasury.md) | Business vault address, sponsored gas, Available vs Pending |
 | [docs/architecture.md](docs/architecture.md) | Trust model, data flow, components |
 | [docs/api.md](docs/api.md) | REST API overview |
 | [docs/contracts.md](docs/contracts.md) | Solidity design and deploy |
@@ -268,7 +272,8 @@ Copy [`.env.example`](.env.example) → `.env`. Important groups:
 
 - **App / DB / Redis / JWT / encryption** (`ENCRYPTION_KEY` + `AVENZA_FIELD_ENCRYPTION_KEY`)
 - **X Layer** — `XLAYER_CHAIN_ID`, `XLAYER_RPC_URL`, `USDC_TOKEN_ADDRESS`
-- **Settlement** — contract addresses, `RELAYER_PRIVATE_KEY` (on-chain only; no simulated settle)
+- **Settlement** — contract addresses, `RELAYER_PRIVATE_KEY` (settle gas + vault-credit gas sponsor; on-chain only)
+- **Registries** — `REGISTRY_OWNER_PRIVATE_KEY` / `DEPLOYER_PRIVATE_KEY` for VendorRegistry / policy / controls sync
 - **TapeOut** — processor, circuit ID, eval chain, local fallback flag
 - **Web** — `NEXT_PUBLIC_API_URL`
 

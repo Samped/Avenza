@@ -64,10 +64,12 @@ relayer → BusinessTreasury.executeAuthorizedPayment(...)
 
 ## BusinessTreasury
 
-- `deposit(organizationId, amount)` — pulls native USDC into vault accounting  
+- `deposit(organizationId, amount)` — `transferFrom` caller → contract; credits `balances[organizationId]`  
 - `available(organizationId)` — balance minus reserved  
 - `executeAuthorizedPayment` — relayer only; one execution per `paymentId`  
 - Token and `chainIdAllow` fixed at construction  
+
+**Deposit UX (application layer):** customers send native USDC to a **per-org vault EOA**, not to this contract address. The API sponsors OKB and calls `deposit` so ledger attribution stays correct. Sending ERC-20 directly to `BusinessTreasury` does **not** credit an org. See [treasury.md](./treasury.md).
 
 ## Testing
 

@@ -17,7 +17,7 @@ In-app documentation lives at **Docs** (`/app/docs`) in the sidebar (same conten
 
 | Nav | Route | What it does |
 |-----|-------|----------------|
-| Overview | `/app` | Monochrome home: KPIs, funding wallet, settlement & aging charts, queue, recent invoices, shortcuts |
+| Overview | `/app` | Monochrome home: KPIs, business vault, settlement & aging charts, queue, recent invoices, shortcuts |
 | Invoices | `/app/invoices` | Upload / extract / verify AP invoices |
 | Approvals | `/app/approvals` | Dual-control decisions + approval tiers |
 | Payees | `/app/suppliers` | Counterparties + payment destinations |
@@ -34,11 +34,18 @@ Secondary tools (team, treasury detail, reconciliation, integrations) live under
 
 - Greeting + attention count
 - KPI strip: approvals, in review, ready to pay, open payable
-- **Funding wallet** — copy address, explorer, deposit into vault
+- **Business vault** — unique deposit address, **Available** / **Pending** USDC, copy + explorer
 - Charts: payments by status, payables by age
 - Queue + recent invoices + next due + shortcuts (**Pay client**, **Group pay**, **Upload**, **Fund**)
 
-Deposit opens the fund modal: send **native USDC** (+ OKB for gas) to the funding wallet, then deposit into `BusinessTreasury`.
+### Funding the vault
+
+1. Open **Deposit** (or Fund shortcut).
+2. Copy the **vault address** (per-org custodial EOA — not the shared `BusinessTreasury` contract).
+3. Send **native X Layer USDC** from an exchange or wallet.
+4. When **Pending** shows the inbound amount, click **Credit vault** — or skip ahead and pay: settle **auto-credits** pending USDC (platform sponsors OKB gas).
+
+See [treasury.md](./treasury.md) for the enterprise custody model, API, and failure modes.
 
 ---
 
@@ -117,13 +124,13 @@ Partner scopes of note: `payments:initiate` (create/authorize), `payments:settle
 ## Operator checklist
 
 1. Sign in as admin.  
-2. Fund vault (Overview → Deposit).  
+2. Fund business vault address with native USDC; credit (or rely on auto-sweep on pay).  
 3. Verify payee + destination.  
 4. Upload / verify invoice (or use direct/group pay).  
 5. Obtain dual-control approval when required.  
 6. Authorize & execute from Payments.  
 7. Confirm explorer links + status.  
-8. If settle fails after authorize: fund vault → retry **execute** on same payment.
+8. If settle fails after authorize: ensure **Available** covers amount + fees → retry **execute** on same payment.
 
 ---
 

@@ -12,7 +12,7 @@ Enterprise cutover and ongoing production gates for AVENZA.
 | Console | https://avenzafinance.site |
 | API | https://avenza-api-7p71.onrender.com |
 
-**Settlement contracts are deployed.** Canonical book: [deployments.md](./deployments.md) · manifest: deployed-mainnet.json in repo (`status: deployed`).  
+**Settlement contracts are deployed.** Canonical book: [deployments.md](./deployments.md) · manifest: `docs/hackathon/deployed-mainnet.json` (`status: deployed`).  
 Hosting: [hosting-render-vercel.md](./hosting-render-vercel.md) · Secrets template: `apps/api/.env.mainnet.example`  
 Preflight: `./scripts/mainnet-preflight.sh`
 
@@ -41,10 +41,10 @@ Preflight: `./scripts/mainnet-preflight.sh`
 | **Deployer** | Contract Ownable / registry owner (cold preferred) | OKB for deploy / ownership txs |
 | **Relayer** | Hot gas payer for authorize + settle | OKB only — never customer USDC |
 | **Platform fee recipient** | `collectFee` destination | — |
-| **Org funding wallet** | Custodial deposit into `BusinessTreasury` | Native USDC (+ dust OKB if needed) |
+| **Org business vault address** | Custodial per-org EOA; API credits `BusinessTreasury` | Native USDC only (OKB gas sponsored by relayer) |
 | **Ops multisig** | Target owner of `EmergencyControl` + Ownable | — |
 
-Confirm legal posture for **custodial** funding wallets before accepting third-party USDC.
+Confirm legal posture for **custodial** vault addresses before accepting third-party USDC. Full model: [treasury.md](./treasury.md).
 
 ---
 
@@ -87,11 +87,11 @@ curl -s https://avenza-api-7p71.onrender.com/api/v1/health
 
 ## 4. Customer onboarding
 
-1. Register admin → create workspace (new funding wallet).  
-2. Sync on-chain org + policy (Cerebr processor, circuit `#1`) + controls.  
+1. Register admin → create workspace (provisions business vault address).  
+2. Sync on-chain org + policy (Cerebr processor, circuit `#1`) + controls (`REGISTRY_OWNER` / deployer key).  
 3. Register & **verify** payees before settle.  
-4. Fund funding wallet with **native** USDC → deposit to vault.  
-5. Keep relayer OKB topped up.
+4. Fund **business vault address** with **native** USDC → Credit vault (or auto-sweep on pay).  
+5. Keep relayer OKB topped up (settle gas **and** vault-credit sponsorship).
 
 ---
 

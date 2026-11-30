@@ -24,7 +24,7 @@ A business must define **who** it pays, **how much**, **under what conditions**,
 3. **Verification** — duplicate / destination / supplier checks before money moves.
 4. **Approval workflows** — amount-tier policies; commitments invalidate on material change.
 5. **Payment policies** — TapeOut PaymentLimit eval + on-chain re-check.
-6. **Treasury** — per-org funding wallet → BusinessTreasury vault deposit.
+6. **Treasury** — per-org **business vault address** (exchange-friendly EOA) → gas-sponsored credit into `BusinessTreasury` accounting → settle.
 7. **Settlement** — PaymentAuthorization → native USDC on X Layer.
 8. **Reconciliation & audit** — hash-chained off-chain events; confirmations before COMPLETED.
 9. **ERP adapters** — Odoo / ERPNext connect + write-back hooks.

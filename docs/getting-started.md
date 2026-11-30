@@ -153,9 +153,9 @@ Native USDC:
 
 1. Copy contract addresses from [deployments.md](./deployments.md) into `.env`.
 2. Set a funded `RELAYER_PRIVATE_KEY` (OKB for gas).
-3. Deposit native USDC via **Overview → Deposit** (funding wallet → vault).
+3. Send native USDC to the org **business vault address** (Overview → Deposit). Credit vault or pay — settle auto-credits pending USDC; OKB gas is sponsored.
 4. Verify payees before settling; dual-control approvals when required.
-5. Pay from **Payments** or invoice detail.
+5. Pay from **Payments** or invoice detail. Ensure **Available** covers amount + fees.
 
 Mainnet cutover: [mainnet-go-live.md](./mainnet-go-live.md).
 
@@ -176,8 +176,11 @@ curl -s http://localhost:3001/api/v1/health
 | Web cannot reach API | Align `NEXT_PUBLIC_API_URL`; restart Next |
 | TapeOut eval fails | Check `TAPEOUT_RPC_URL`; local-only: `ALLOW_TAPEOUT_LOCAL_FALLBACK=true` |
 | Settlement blocked | Set contracts + relayer; fund vault |
+| Insufficient vault / available 0 | Send native USDC to vault address; Credit vault (or retry pay for auto-sweep); keep relayer OKB topped up for gas sponsor |
+| Sent USDC to BusinessTreasury contract | Wrong target — use per-org vault address from Overview ([treasury.md](./treasury.md)) |
 | “Payee not verified” | Verify payee + destination under **Payees** before settle |
 | Failed settle / don’t recreate payment | Retry `/execute` on the **same** payment id |
+| `policy version` / `vendor` on authorize | Ensure `REGISTRY_OWNER_PRIVATE_KEY` (or deployer) is set so policy/vendor sync can write |
 
 ## Next steps
 
