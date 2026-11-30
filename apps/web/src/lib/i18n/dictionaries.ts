@@ -36,6 +36,8 @@ const en = {
     loadingWorkspace: "Loading workspace…",
     documentation: "Documentation",
     avenzaDocs: "AVENZA documentation",
+    openMenu: "Open menu",
+    closeMenu: "Close menu",
   },
   landing: {
     headline: "Programmable settlement for business payments.",
@@ -514,6 +516,8 @@ const zh: typeof en = {
     loadingWorkspace: "正在加载工作区…",
     documentation: "文档",
     avenzaDocs: "AVENZA 文档",
+    openMenu: "打开菜单",
+    closeMenu: "关闭菜单",
   },
   landing: {
     headline: "面向企业支付的可编程结算。",

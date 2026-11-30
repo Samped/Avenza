@@ -15,6 +15,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
   const [allowed, setAllowed] = useState(false);
   const [orgName, setOrgName] = useState<string | null>(null);
+  const [navOpen, setNavOpen] = useState(false);
 
   const navGroups = useMemo(
     () => [
@@ -68,6 +69,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       });
   }, [router]);
 
+  useEffect(() => {
+    setNavOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!navOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setNavOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [navOpen]);
+
   if (!allowed) {
     return (
       <div className="flex min-h-screen items-center justify-center text-sm text-mute">
@@ -80,11 +99,49 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  const nav = (
+    <nav>
+      {navGroups.map((group) => (
+        <div key={group.labelKey} className="shell-nav-group">
+          <p className="shell-nav-label">{t(group.labelKey)}</p>
+          {group.links.map((l) => {
+            const active =
+              pathname === l.href || (l.href !== "/app" && pathname.startsWith(l.href));
+            return (
+              <Link
+                key={l.href}
+                href={l.href}
+                className={`shell-nav-link${active ? " is-active" : ""}`}
+                onClick={() => setNavOpen(false)}
+              >
+                {t(l.labelKey)}
+              </Link>
+            );
+          })}
+        </div>
+      ))}
+    </nav>
+  );
+
   return (
-    <div className="shell min-h-screen">
+    <div className={`shell min-h-screen${navOpen ? " is-nav-open" : ""}`}>
       <header className="shell-top">
         <div className="shell-top-inner">
-          <div className="flex items-center gap-4">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-4">
+            <button
+              type="button"
+              className="shell-menu-btn"
+              aria-expanded={navOpen}
+              aria-controls="shell-nav"
+              aria-label={navOpen ? t("chrome.closeMenu") : t("chrome.openMenu")}
+              onClick={() => setNavOpen((v) => !v)}
+            >
+              <span className="shell-menu-icon" aria-hidden>
+                <span />
+                <span />
+                <span />
+              </span>
+            </button>
             <AvenzaLogo
               tone="dark"
               size={26}
@@ -99,11 +156,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </>
             ) : null}
           </div>
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             <LanguageSwitcher tone="dark" />
             <button
               type="button"
-              className="btn-quiet btn-sm"
+              className="btn-quiet btn-sm shell-signout"
               onClick={() => {
                 clearToken();
                 router.push("/login");
@@ -115,24 +172,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
+      <button
+        type="button"
+        className="shell-nav-backdrop"
+        aria-label={t("chrome.closeMenu")}
+        hidden={!navOpen}
+        onClick={() => setNavOpen(false)}
+      />
+
       <div className="shell-body">
-        <aside className="shell-nav" aria-label={t("nav.operations")}>
-          <nav>
-            {navGroups.map((group) => (
-              <div key={group.labelKey} className="shell-nav-group">
-                <p className="shell-nav-label">{t(group.labelKey)}</p>
-                {group.links.map((l) => {
-                  const active =
-                    pathname === l.href || (l.href !== "/app" && pathname.startsWith(l.href));
-                  return (
-                    <Link key={l.href} href={l.href} className={`shell-nav-link${active ? " is-active" : ""}`}>
-                      {t(l.labelKey)}
-                    </Link>
-                  );
-                })}
-              </div>
-            ))}
-          </nav>
+        <aside id="shell-nav" className={`shell-nav${navOpen ? " is-open" : ""}`} aria-label={t("nav.operations")}>
+          <div className="shell-nav-mobile-head">
+            <p className="shell-nav-mobile-title">{orgName || t("brand")}</p>
+            <button type="button" className="shell-nav-close" onClick={() => setNavOpen(false)}>
+              {t("common.close")}
+            </button>
+          </div>
+          {nav}
         </aside>
         <main className="shell-main">{children}</main>
       </div>

@@ -15,7 +15,7 @@ export function AuthFrame({
   const { t } = useI18n();
 
   return (
-    <main className="grid min-h-screen lg:grid-cols-2">
+    <main className="grid min-h-[100dvh] min-h-screen lg:grid-cols-2">
       <section className="hero-bw relative hidden overflow-hidden text-white lg:flex lg:flex-col lg:justify-between lg:p-10">
         <div className="hero-grain pointer-events-none absolute inset-0" />
         <div className="relative z-10 flex items-center justify-between gap-4">
@@ -39,8 +39,8 @@ export function AuthFrame({
         </div>
       </section>
 
-      <section className="flex flex-col justify-center bg-paper px-6 py-12 md:px-16">
-        <div className="mb-10 flex items-center justify-between gap-4 lg:hidden">
+      <section className="flex flex-col justify-center bg-paper px-5 py-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] sm:px-6 md:px-16 md:py-12">
+        <div className="mb-8 flex items-center justify-between gap-3 sm:mb-10 sm:gap-4 lg:hidden">
           <AvenzaLogo
             tone="dark"
             size={28}
@@ -51,8 +51,10 @@ export function AuthFrame({
           <LanguageSwitcher tone="dark" />
         </div>
         <div className="mx-auto w-full max-w-md">
-          <h1 className="font-display text-[1.75rem] font-bold tracking-[-0.04em] text-ink">{title}</h1>
-          <div className="mt-8">{children}</div>
+          <h1 className="font-display text-[clamp(1.5rem,6vw,1.75rem)] font-bold tracking-[-0.04em] text-ink">
+            {title}
+          </h1>
+          <div className="mt-7 sm:mt-8">{children}</div>
         </div>
       </section>
     </main>

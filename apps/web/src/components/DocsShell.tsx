@@ -30,9 +30,9 @@ export function DocsShell({
               {t("chrome.docs")}
             </Link>
           </div>
-          <nav className="flex items-center gap-3 sm:gap-5">
+          <nav className="flex shrink-0 items-center gap-2 sm:gap-5">
             <LanguageSwitcher tone="docs" />
-            <Link href="/" className="docs-top-link">
+            <Link href="/" className="docs-top-link hidden sm:inline">
               {t("chrome.home")}
             </Link>
             <Link href="/login" className="docs-top-link">

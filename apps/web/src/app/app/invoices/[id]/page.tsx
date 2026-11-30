@@ -548,26 +548,28 @@ export default function InvoiceDetailPage() {
             {lineItems.length > 0 ? (
               <section className="inv-sheet-section">
                 <h3>{t("invoiceDetail.lineItems")}</h3>
-                <table className="inv-sheet-lines">
-                  <thead>
-                    <tr>
-                      <th>{t("invoiceDetail.description")}</th>
-                      <th className="is-num">{t("invoiceDetail.qty")}</th>
-                      <th className="is-num">{t("invoiceDetail.unit")}</th>
-                      <th className="is-num">{t("invoiceDetail.total")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {lineItems.map((line, i) => (
-                      <tr key={`${line.description}-${i}`}>
-                        <td>{line.description || "—"}</td>
-                        <td className="is-num">{line.quantity || "—"}</td>
-                        <td className="is-num">{money(line.unitPrice)}</td>
-                        <td className="is-num">{money(line.total)}</td>
+                <div className="inv-sheet-lines-wrap">
+                  <table className="inv-sheet-lines">
+                    <thead>
+                      <tr>
+                        <th>{t("invoiceDetail.description")}</th>
+                        <th className="is-num">{t("invoiceDetail.qty")}</th>
+                        <th className="is-num">{t("invoiceDetail.unit")}</th>
+                        <th className="is-num">{t("invoiceDetail.total")}</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {lineItems.map((line, i) => (
+                        <tr key={`${line.description}-${i}`}>
+                          <td>{line.description || "—"}</td>
+                          <td className="is-num">{line.quantity || "—"}</td>
+                          <td className="is-num">{money(line.unitPrice)}</td>
+                          <td className="is-num">{money(line.total)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </section>
             ) : null}
 
