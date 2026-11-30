@@ -97,7 +97,9 @@ export function FundDepositModal({
 
   const funding = summary?.fundingWalletAddress || null;
   const walletUsdc = summary?.balances.fundingWalletUsdcMinor || "0";
+  const walletOkb = summary?.balances.fundingWalletOkbWei || "0";
   const hasBalance = Number(walletUsdc) > 0;
+  const hasGas = BigInt(walletOkb || "0") > 0n;
 
   async function copyWallet() {
     if (!funding) return;
@@ -206,15 +208,26 @@ export function FundDepositModal({
               disabled={busy}
             />
           </div>
-          <button type="button" className="btn-ghost" disabled={busy || !hasBalance} onClick={() => deposit(false)}>
+          <button
+            type="button"
+            className="btn-ghost"
+            disabled={busy || !hasBalance || !hasGas}
+            onClick={() => deposit(false)}
+          >
             {busy ? t("common.working") : t("fund.deposit")}
           </button>
-          <button type="button" className="btn-dark" disabled={busy || !hasBalance} onClick={() => deposit(true)}>
+          <button
+            type="button"
+            className="btn-dark"
+            disabled={busy || !hasBalance || !hasGas}
+            onClick={() => deposit(true)}
+          >
             {busy ? t("common.working") : t("fund.depositAll")}
           </button>
         </div>
 
         {!hasBalance && summary ? <p className="fund-hint">{t("fund.emptyHint")}</p> : null}
+        {hasBalance && !hasGas && summary ? <p className="fund-hint">{t("fund.gasHint")}</p> : null}
         {msg ? <p className="fund-ok">{msg}</p> : null}
         {err ? <p className="fund-err">{err}</p> : null}
       </div>

@@ -153,54 +153,76 @@ export class TreasuryService {
     const account = wallet.account;
     if (!account) throw new BadRequestException("Funding wallet account missing");
 
-    const balance = await publicClient.readContract({
-      address: usdc,
-      abi: erc20Abi,
-      functionName: "balanceOf",
-      args: [account.address],
-    });
+    const [balance, okbBal] = await Promise.all([
+      publicClient.readContract({
+        address: usdc,
+        abi: erc20Abi,
+        functionName: "balanceOf",
+        args: [account.address],
+      }),
+      publicClient.getBalance({ address: account.address }),
+    ]);
 
     const amount = amountMinor ? BigInt(amountMinor) : balance;
     if (amount <= 0n) throw new BadRequestException("No USDC to deposit");
     if (amount > balance) throw new BadRequestException("Amount exceeds funding wallet USDC balance");
+    // approve + deposit need native OKB gas on the funding wallet
+    if (okbBal < 50_000_000_000_000n) {
+      // ~0.00005 OKB
+      throw new BadRequestException(
+        `Funding wallet has no OKB for gas (balance ${okbBal.toString()} wei). ` +
+          `Send a little native OKB to ${account.address}, then retry Deposit.`,
+      );
+    }
 
-    const approveHash = await wallet.writeContract({
-      address: usdc,
-      abi: erc20Abi,
-      functionName: "approve",
-      args: [vault, amount],
-    });
-    await publicClient.waitForTransactionReceipt({ hash: approveHash });
+    try {
+      const approveHash = await wallet.writeContract({
+        address: usdc,
+        abi: erc20Abi,
+        functionName: "approve",
+        args: [vault, amount],
+      });
+      await publicClient.waitForTransactionReceipt({ hash: approveHash });
 
-    const depositHash = await wallet.writeContract({
-      address: vault,
-      abi: businessTreasuryAbi,
-      functionName: "deposit",
-      args: [onChainOrgId, amount],
-    });
-    await publicClient.waitForTransactionReceipt({ hash: depositHash });
+      const depositHash = await wallet.writeContract({
+        address: vault,
+        abi: businessTreasuryAbi,
+        functionName: "deposit",
+        args: [onChainOrgId, amount],
+      });
+      await publicClient.waitForTransactionReceipt({ hash: depositHash });
 
-    await this.audit.record({
-      organizationId: orgId,
-      actorId,
-      eventType: "treasury.deposit",
-      entityType: "treasury",
-      entityId: cfg.id,
-      eventPayload: {
-        amount: amount.toString(),
+      await this.audit.record({
+        organizationId: orgId,
+        actorId,
+        eventType: "treasury.deposit",
+        entityType: "treasury",
+        entityId: cfg.id,
+        eventPayload: {
+          amount: amount.toString(),
+          approveHash,
+          depositHash,
+          fundingWallet: account.address,
+          vault,
+        },
+      });
+
+      return {
+        amountMinor: amount.toString(),
         approveHash,
         depositHash,
-        fundingWallet: account.address,
-        vault,
-      },
-    });
-
-    return {
-      amountMinor: amount.toString(),
-      approveHash,
-      depositHash,
-      fundingWalletAddress: account.address,
-      vaultAddress: vault,
-    };
+        fundingWalletAddress: account.address,
+        vaultAddress: vault,
+      };
+    } catch (e) {
+      if (e instanceof BadRequestException) throw e;
+      const msg = (e as Error).message || String(e);
+      if (/insufficient|gas|funds|allowance/i.test(msg)) {
+        throw new BadRequestException(
+          `Deposit failed: ${msg}. Ensure the funding wallet has native OKB for gas and USDC allowance can be set.`,
+        );
+      }
+      throw new BadRequestException(`Deposit failed: ${msg}`);
+    }
   }
 }
